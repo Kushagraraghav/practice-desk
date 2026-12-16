@@ -52,7 +52,7 @@ def process_job_sync(job_id: str, session_factory: Callable[[], Session] = Sessi
         # Stage 1: EXTRACTION
         current_stage = JobStage.EXTRACTION
         t0 = time.perf_counter()
-        pages, ocr_used = run_extraction_stage(db, doc)
+        ocr_used = run_extraction_stage(db, doc)
         job.extraction_duration_ms = int((time.perf_counter() - t0) * 1000)
         job.ocr_used = ocr_used
         job.current_stage = JobStage.STRUCTURING
@@ -60,7 +60,7 @@ def process_job_sync(job_id: str, session_factory: Callable[[], Session] = Sessi
 
         # Stage 2: STRUCTURING
         current_stage = JobStage.STRUCTURING
-        run_structuring_stage(db, doc, pages=pages)
+        run_structuring_stage(db, doc)
         job.current_stage = JobStage.INDEXING
         db.commit()
 

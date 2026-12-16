@@ -49,6 +49,7 @@ Accounting firms manage sensitive invoices, GST registers, service notices, and 
 ## Prototype vs. Recommended Production Architecture
 
 - **Implemented Prototype**: Single FastAPI web/worker instance (`WORKER_CONCURRENCY=1`, `OCR_MAX_CONCURRENCY=1`), in-process `asyncio.Queue` backed by `document_jobs`, private local storage (`STORAGE_ROOT`, **ephemeral on free container hosts**), 384-dim deterministic feature-hashed vectors + lexical RRF (<50 MB RAM search footprint), and in-process LRU+TTL cache.
+- **Render Runtime Dependencies**: Docker installs `backend/requirements-lite.txt` only. OCR is lazy-loaded on the first scanned page, uses a single OCR engine/thread, and extraction persists one page at a time. The deployment does not install PyTorch, Transformers, or sentence-transformers.
 - **Recommended Production Architecture** (detailed in [HLD/README.md](HLD/README.md)): Private S3/R2 object storage with SSE-KMS, Redis + Celery/RQ splitting lightweight text queues from autoscaling OCR worker pools, dedicated dense bi-encoder + cross-encoder reranker, distributed Redis cache, and OpenTelemetry/Prometheus alerts.
 
 ---
@@ -152,6 +153,7 @@ python evaluation/run_evaluation.py
 ## Deployment Notes
 
 - **Backend (Render)**: Deploy `backend/Dockerfile` (`render.yaml`). Set `ENVIRONMENT=production`, high-entropy `SECRET_KEY`, managed PostgreSQL `DATABASE_URL` (with `vector` extension enabled), `GEMINI_API_KEY`, `GEMINI_MODEL`, and exact `CORS_ORIGINS`.
+- The Docker image uses `requirements-lite.txt`; local tests/development may continue to install `requirements.txt`.
 - **Frontend (Vercel)**: Set root directory to `frontend`, configure `VITE_API_BASE_URL` to the deployed Render URL **before** building (Vercel build-time variable), and include `frontend/vercel.json` SPA rewrites.
 
 ---

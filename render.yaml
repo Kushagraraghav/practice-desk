@@ -13,6 +13,12 @@ services:
         value: "1"
       - key: OCR_MAX_CONCURRENCY
         value: "1"
+      - key: EMBEDDING_DIM
+        value: "384"
+      - key: EMBEDDING_VERSION
+        value: fhash-v1
+      - key: OCR_ENABLED
+        value: "true"
       - key: SECRET_KEY
         generateValue: true
       - key: DATABASE_URL

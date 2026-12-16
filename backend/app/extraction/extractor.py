@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 import logging
 from pathlib import Path
+from typing import Iterator
 
 import fitz
 from PIL import Image, UnidentifiedImageError
@@ -37,16 +38,14 @@ def _is_native_text_adequate(text: str) -> bool:
     return ratio >= 0.72
 
 
-def extract_document_pages(file_path: Path, extension: str) -> tuple[list[ExtractedPageData], bool]:
+def iter_document_pages(file_path: Path, extension: str) -> Iterator[tuple[ExtractedPageData, bool]]:
     """
-    Extract pages in reading order.
-    Returns (pages, ocr_used).
+    Yield extracted pages in reading order and whether OCR was used on that page.
+    Page image and pixmap buffers are released before the next page is processed.
     Raises CorruptDocumentError on malformed/unreadable input.
     """
     settings = get_settings()
     ext = extension.lower()
-    ocr_used = False
-
     if ext in {".png", ".jpg", ".jpeg"}:
         if not settings.OCR_ENABLED:
             raise CorruptDocumentError("OCR is disabled in configuration; cannot process image files.")
@@ -57,7 +56,6 @@ def extract_document_pages(file_path: Path, extension: str) -> tuple[list[Extrac
         except (UnidentifiedImageError, OSError, ValueError) as exc:
             raise CorruptDocumentError(f"Unreadable image file: {type(exc).__name__}") from exc
 
-        ocr_used = True
         tables = extract_tables_from_ocr_lines(ocr_res.lines, page_number=1)
         needs_review = bool(
             ocr_res.mean_confidence < 0.72
@@ -81,7 +79,9 @@ def extract_document_pages(file_path: Path, extension: str) -> tuple[list[Extrac
             height=float(ocr_res.height),
             applied_rotation=ocr_res.applied_rotation,
         )
-        return [page], ocr_used
+        del ocr_res
+        yield page, True
+        return
 
     if ext == ".pdf":
         try:
@@ -95,7 +95,6 @@ def extract_document_pages(file_path: Path, extension: str) -> tuple[list[Extrac
             if doc.page_count > settings.MAX_PAGES_PER_PDF:
                 raise CorruptDocumentError(f"PDF exceeds maximum allowed page limit ({settings.MAX_PAGES_PER_PDF}).")
 
-            pages: list[ExtractedPageData] = []
             for idx in range(doc.page_count):
                 page_number = idx + 1
                 fitz_page = doc[idx]
@@ -118,35 +117,35 @@ def extract_document_pages(file_path: Path, extension: str) -> tuple[list[Extrac
                         }
                         for b in text_blocks
                     ]
-                    pages.append(
-                        ExtractedPageData(
+                    page_data = ExtractedPageData(
+                        page_number=page_number,
+                        extraction_method="native_pdf",
+                        text_content=native_text,
+                        blocks=blocks,
+                        tables=tables,
+                        confidence=0.99,
+                        needs_review=False,
+                        width=float(rect.width),
+                        height=float(rect.height),
+                    )
+                    del raw_blocks, text_blocks, native_text
+                    yield page_data, False
+                else:
+                    if not settings.OCR_ENABLED:
+                        page_data = ExtractedPageData(
                             page_number=page_number,
                             extraction_method="native_pdf",
                             text_content=native_text,
-                            blocks=blocks,
-                            tables=tables,
-                            confidence=0.99,
-                            needs_review=False,
+                            blocks=[],
+                            tables=[],
+                            confidence=0.0,
+                            needs_review=True,
+                            low_confidence_regions=[{"reason": "No selectable text and OCR disabled"}],
                             width=float(rect.width),
                             height=float(rect.height),
                         )
-                    )
-                else:
-                    if not settings.OCR_ENABLED:
-                        pages.append(
-                            ExtractedPageData(
-                                page_number=page_number,
-                                extraction_method="native_pdf",
-                                text_content=native_text,
-                                blocks=[],
-                                tables=[],
-                                confidence=0.0,
-                                needs_review=True,
-                                low_confidence_regions=[{"reason": "No selectable text and OCR disabled"}],
-                                width=float(rect.width),
-                                height=float(rect.height),
-                            )
-                        )
+                        del raw_blocks, text_blocks, native_text
+                        yield page_data, False
                         continue
 
                     # Scanned / image-only / sparse-text page -> render and invoke lazy OCR
@@ -155,10 +154,11 @@ def extract_document_pages(file_path: Path, extension: str) -> tuple[list[Extrac
                     try:
                         img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
                     finally:
-                        pix = None
-
-                    ocr_res = ocr_pil_image(img, try_rotations=True)
-                    ocr_used = True
+                        del pix
+                    try:
+                        ocr_res = ocr_pil_image(img, try_rotations=True)
+                    finally:
+                        img.close()
                     tables = extract_tables_from_ocr_lines(ocr_res.lines, page_number=page_number)
                     needs_review = bool(
                         ocr_res.mean_confidence < 0.72
@@ -169,23 +169,33 @@ def extract_document_pages(file_path: Path, extension: str) -> tuple[list[Extrac
                         {"text": l.text, "bbox": l.bbox, "confidence": l.confidence}
                         for l in ocr_res.lines
                     ]
-                    pages.append(
-                        ExtractedPageData(
-                            page_number=page_number,
-                            extraction_method="ocr",
-                            text_content=ocr_res.text,
-                            blocks=blocks,
-                            tables=tables,
-                            confidence=ocr_res.mean_confidence,
-                            needs_review=needs_review,
-                            low_confidence_regions=ocr_res.low_confidence_regions,
-                            width=float(ocr_res.width),
-                            height=float(ocr_res.height),
-                            applied_rotation=ocr_res.applied_rotation,
-                        )
+                    page_data = ExtractedPageData(
+                        page_number=page_number,
+                        extraction_method="ocr",
+                        text_content=ocr_res.text,
+                        blocks=blocks,
+                        tables=tables,
+                        confidence=ocr_res.mean_confidence,
+                        needs_review=needs_review,
+                        low_confidence_regions=ocr_res.low_confidence_regions,
+                        width=float(ocr_res.width),
+                        height=float(ocr_res.height),
+                        applied_rotation=ocr_res.applied_rotation,
                     )
-            return pages, ocr_used
+                    del ocr_res, raw_blocks, text_blocks, native_text
+                    yield page_data, True
         finally:
             doc.close()
+        return
 
     raise CorruptDocumentError(f"Unsupported extension '{ext}'.")
+
+
+def extract_document_pages(file_path: Path, extension: str) -> tuple[list[ExtractedPageData], bool]:
+    """Compatibility wrapper for callers that require the complete page list."""
+    pages: list[ExtractedPageData] = []
+    ocr_used = False
+    for page, page_used_ocr in iter_document_pages(file_path, extension):
+        pages.append(page)
+        ocr_used = ocr_used or page_used_ocr
+    return pages, ocr_used

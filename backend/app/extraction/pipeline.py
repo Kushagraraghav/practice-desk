@@ -1,43 +1,48 @@
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.extraction.extractor import ExtractedPageData, extract_document_pages
+from app.extraction.extractor import ExtractedPageData, iter_document_pages
 from app.extraction.invoice_parser import extract_structured_invoice
 from app.models.documents import Document, DocumentPage
 from app.models.extraction import Extraction, ExtractionWarning, Invoice, InvoiceLineItem
 from app.services.storage import resolve_storage_path
 
 
-def run_extraction_stage(db: Session, document: Document) -> tuple[list[ExtractedPageData], bool]:
+def run_extraction_stage(db: Session, document: Document) -> bool:
     """
-    Stage 1 (EXTRACTION): Idempotently extract pages in reading order and persist DocumentPage rows.
+    Stage 1 (EXTRACTION): Stream pages in reading order and persist each result immediately.
     """
     file_path = resolve_storage_path(document.storage_key)
-    pages, ocr_used = extract_document_pages(file_path, document.extension)
-
-    # Idempotent replace within transaction
     db.execute(delete(DocumentPage).where(DocumentPage.document_id == document.id))
-    for p in pages:
-        db.add(
-            DocumentPage(
-                firm_id=document.firm_id,
-                client_workspace_id=document.client_workspace_id,
-                document_id=document.id,
-                page_number=p.page_number,
-                extraction_method=p.extraction_method,
-                text_content=p.text_content,
-                blocks_json=p.blocks,
-                tables_json=p.tables,
-                confidence=p.confidence,
-                needs_review=p.needs_review,
-                width=p.width,
-                height=p.height,
-                applied_rotation=p.applied_rotation,
-            )
-        )
-    document.page_count = len(pages)
     db.flush()
-    return pages, ocr_used
+    page_count = 0
+    ocr_used = False
+    for p, page_used_ocr in iter_document_pages(file_path, document.extension):
+        page_row = DocumentPage(
+            firm_id=document.firm_id,
+            client_workspace_id=document.client_workspace_id,
+            document_id=document.id,
+            page_number=p.page_number,
+            extraction_method=p.extraction_method,
+            text_content=p.text_content,
+            blocks_json=p.blocks,
+            tables_json=p.tables,
+            confidence=p.confidence,
+            needs_review=p.needs_review,
+            width=p.width,
+            height=p.height,
+            applied_rotation=p.applied_rotation,
+        )
+        db.add(page_row)
+        db.flush()
+        db.expunge(page_row)
+        page_count += 1
+        ocr_used = ocr_used or page_used_ocr
+        del p, page_row
+
+    document.page_count = page_count
+    db.flush()
+    return ocr_used
 
 
 def run_structuring_stage(db: Session, document: Document, pages: list[ExtractedPageData] | None = None) -> None:
@@ -46,14 +51,14 @@ def run_structuring_stage(db: Session, document: Document, pages: list[Extracted
     and reconciliation / review warnings.
     """
     if pages is None:
-        db_pages = (
-            db.query(DocumentPage)
-            .filter(DocumentPage.document_id == document.id)
+        db_page_rows = db.scalars(
+            select(DocumentPage)
+            .where(DocumentPage.document_id == document.id)
             .order_by(DocumentPage.page_number.asc())
-            .all()
-        )
-        pages = [
-            ExtractedPageData(
+        ).yield_per(1)
+        pages = []
+        for dp in db_page_rows:
+            pages.append(ExtractedPageData(
                 page_number=dp.page_number,
                 extraction_method=dp.extraction_method,
                 text_content=dp.text_content,
@@ -64,9 +69,8 @@ def run_structuring_stage(db: Session, document: Document, pages: list[Extracted
                 width=dp.width or 0.0,
                 height=dp.height or 0.0,
                 applied_rotation=dp.applied_rotation,
-            )
-            for dp in db_pages
-        ]
+            ))
+            db.expunge(dp)
 
     structured = extract_structured_invoice(document.id, document.original_filename, pages)
 
