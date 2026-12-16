@@ -1,0 +1,92 @@
+[
+  {
+    "id": 1,
+    "name": "Selectable invoice extraction",
+    "input_desc": "01_Juniper_Transit/01_steel_tax_invoice.pdf",
+    "expected": "READY via native_pdf (no OCR), supplier + line items extracted",
+    "observed": "status=READY, ocr_used=False, supplier=Northforge Steelworks, line_items=30",
+    "passed": true,
+    "notes": ""
+  },
+  {
+    "id": 2,
+    "name": "Scanned & rotated image OCR",
+    "input_desc": "04_OCR_And_Recovery/timber_invoice_handwritten_rotated.jpg",
+    "expected": "READY via lazy OCR, rotation corrected, text extracted",
+    "observed": "status=READY, rotation=90deg, chars=2243",
+    "passed": true,
+    "notes": ""
+  },
+  {
+    "id": 3,
+    "name": "Multi-page table preservation",
+    "input_desc": "02_Meridian_Venue_Works/04_GST_sectionwise_invoice_register.pdf",
+    "expected": "7 pages, 7 preserved tables, ~173 rows extracted",
+    "observed": "pages=7, tables=7, total_rows=173",
+    "passed": true,
+    "notes": ""
+  },
+  {
+    "id": 4,
+    "name": "Long agreement buried-clause retrieval",
+    "input_desc": "What is the claim deadline for a delayed temperature-controlled shipment? Does the service notice state a different deadline, or does the agreement supply it?",
+    "expected": "Retrieves and cites both service notice and buried clause in 24-page agreement",
+    "observed": "cited=[('01_cold_chain_service_notice.pdf', 1), ('02_vendor_agreement_24_pages.pdf', 13), ('02_vendor_agreement_24_pages.pdf', 20), ('01_cold_chain_service_notice.pdf', 1), ('02_vendor_agreement_24_pages.pdf', 12)]",
+    "passed": true,
+    "notes": "LLM synthesis falls back gracefully with preserved evidence when GEMINI_API_KEY is unset."
+  },
+  {
+    "id": 5,
+    "name": "Honest no-answer",
+    "input_desc": "What is the submarine nuclear reactor serial number?",
+    "expected": "'Not found in the indexed documents.' with zero fabricated citations",
+    "observed": "content='Not found in the indexed documents.', evidence_count=0",
+    "passed": true,
+    "notes": ""
+  },
+  {
+    "id": 6,
+    "name": "SHA-256 duplicate upload",
+    "input_desc": "Re-upload exact bytes of 01_steel_tax_invoice.pdf as duplicate_name.pdf",
+    "expected": "deduplicated=True returning original document_id",
+    "observed": "deduplicated=True, document_id=a662f1e1-ad66-4be3-8fab-196073097604",
+    "passed": true,
+    "notes": ""
+  },
+  {
+    "id": 7,
+    "name": "Broken PDF failure isolation",
+    "input_desc": "corrupted_invoice_expected_failure.pdf uploaded into Juniper Transit",
+    "expected": "FAILED at EXTRACTION stage while READY search continues",
+    "observed": "status=FAILED, stage=EXTRACTION, ready_hits=6",
+    "passed": true,
+    "notes": ""
+  },
+  {
+    "id": 8,
+    "name": "Repeat-query Cache HIT/MISS",
+    "input_desc": "Query 'Mallowleaf Events' twice in Meridian Venue Works",
+    "expected": "1st=MISS, 2nd=HIT",
+    "observed": "1st=MISS, 2nd=HIT",
+    "passed": true,
+    "notes": ""
+  },
+  {
+    "id": 9,
+    "name": "Cache invalidation after READY",
+    "input_desc": "Upload 01_steel_distributor_invoice.pdf -> READY, repeat search",
+    "expected": "index_version increments and cache returns MISS",
+    "observed": "idx 2 -> 3, cache=MISS",
+    "passed": true,
+    "notes": ""
+  },
+  {
+    "id": 10,
+    "name": "Cross-firm & unassigned client denial",
+    "input_desc": "Firm B user -> Firm A Juniper; Firm A unassigned accountant -> Meridian; assigned -> Juniper",
+    "expected": "403, 403, 200",
+    "observed": "cross_firm=403, unassigned=403, assigned=200",
+    "passed": true,
+    "notes": ""
+  }
+]
