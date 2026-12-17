@@ -44,7 +44,7 @@ All tenant-scoped tables enforce `firm_id` and `client_workspace_id` foreign key
 ## 3. Authorization, Job States, Retries & Idempotency
 
 - **`WorkspaceContext` Dependency**: Verifies JWT signature & active user -> checks `FirmMembership(firm_id, user_id)` -> verifies `ClientWorkspace.firm_id == firm_id` -> for `ACCOUNTANT` or `CLIENT_USER`, requires `ClientAssignment(client_workspace_id, user_id)`.
-- **Job States & Retries**: `QUEUED` -> `PROCESSING` (`EXTRACTION` -> `STRUCTURING` -> `INDEXING`) -> `READY` | `FAILED`. Permanent errors (`CorruptDocumentError`) fail immediately at `current_stage`. Transient errors retry up to `max_retries=3` with exponential backoff (`2s`, `8s`, `32s`). Startup recovery resets interrupted `PROCESSING` jobs to `QUEUED`.
+- **Job States & Retries**: `QUEUED` -> `PROCESSING` (`EXTRACTION` -> `STRUCTURING` -> `INDEXING`) -> `READY` | `FAILED`. Permanent errors (`CorruptDocumentError`) fail immediately at `current_stage`. Transient errors update `next_retry_at` with exponential backoff, which the in-process worker honors. With the default `max_retries=3`, the current counter permits two retries (2s and 8s) before marking the job failed. Startup recovery resets interrupted `PROCESSING` jobs to `QUEUED`.
 - **Stage Idempotency**: Each stage deletes and re-inserts only its own scoped child rows (`document_pages`, `extractions`/`invoices`/`warnings`, `search_chunks`) inside a transaction before advancing stage.
 
 ---

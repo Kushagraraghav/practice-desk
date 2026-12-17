@@ -23,7 +23,7 @@
 | Damaged PDF isolation | [x] | job runner and upload fixture tests; evaluation check 7 |
 | Retry idempotency | [x] | job runner/indexer and retry test |
 | Demo accounts and idempotent initialization | [x] | `POST /api/auth/demo/initialize`; `scripts/seed_fixtures.py` |
-| PostgreSQL/pgvector runtime integration | [~] | Implementation in `retriever.py`; `test_pgvector_integration.py` is skipped without `TEST_DATABASE_URL` |
-| Gemini synthesis | [~] | `backend/app/search/llm.py`; server-side key, timeout/error handling; live API success requires `GEMINI_API_KEY` |
-| Live deployment | [ ] | `render.yaml` and Vercel config exist; no live URL was provided or tested |
-| Real 512 MB host proof | [~] | Docker/render configuration uses concurrency 1; no live host memory measurement performed |
+| PostgreSQL/pgvector runtime integration | [~] | Implementation uses pgvector `Vector(384)` and `.cosine_distance()`; live `/health` reports PostgreSQL connected and `pgvector=true`; local integration test is skipped without `TEST_DATABASE_URL` |
+| Gemini synthesis | [~] | `backend/app/search/llm.py`; live `/health` reports Gemini configured with `gemini-flash-latest`; no live chat workflow was run in this pass |
+| Live deployment | [x] | Frontend, backend `/health`, and backend `/ready` returned HTTP 200; authenticated workflows were not tested live |
+| Render memory measurement | [~] | Docker/render configuration uses one web worker and concurrency 1; no live host memory measurement performed |

@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 import time
@@ -8,7 +9,7 @@ from app.extraction.invoice_parser import parse_nullable_decimal
 from app.models.documents import Document, DocumentJob, DocumentPage, DocumentStatus, JobStage
 from app.models.extraction import ExtractionWarning, Invoice, InvoiceLineItem
 from app.models.rag import SearchChunk
-from app.workers.job_runner import process_job_sync
+from app.workers.job_runner import _retry_delay_seconds, process_job_sync
 
 FIXTURES_ROOT = Path(__file__).resolve().parents[2] / "UBI_SDE_Dense_Demo_Fixtures"
 
@@ -146,6 +147,15 @@ def test_null_vs_zero_and_invoice_mismatch_preservation():
     assert parse_nullable_decimal("N/A") is None
     assert parse_nullable_decimal("0") == Decimal("0")
     assert parse_nullable_decimal("0.00") == Decimal("0.00")
+
+
+def test_retry_delay_uses_scheduled_time_for_aware_and_sqlite_timestamps():
+    now = datetime(2026, 12, 17, tzinfo=timezone.utc)
+    retry_at = now + timedelta(seconds=8)
+
+    assert _retry_delay_seconds(retry_at, now) == 8
+    assert _retry_delay_seconds(retry_at.replace(tzinfo=None), now) == 8
+    assert _retry_delay_seconds(now - timedelta(seconds=1), now) == 0
 
 
 def test_real_fixture_native_tables_and_mixed_ocr(client):

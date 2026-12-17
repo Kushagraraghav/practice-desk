@@ -16,7 +16,7 @@ def compute_embedding(text: str, dim: int = EMBEDDING_DIM) -> list[float]:
     """
     Deterministic fixed-dimensional (384-d) signed feature-hash embedding.
     Uses word unigrams, word bigrams, and character trigrams with L2 normalization.
-    Lightweight (~0 MB model RAM) for free-tier deployment.
+    Lightweight deterministic hashing with no local embedding model.
     """
     settings = get_settings()
     if dim != settings.EMBEDDING_DIM:

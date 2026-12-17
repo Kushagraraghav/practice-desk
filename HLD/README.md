@@ -2,11 +2,11 @@
 
 ## 1. Prototype vs. Recommended Production Boundary
 
-Practice Desk maintains an explicit distinction between the **Implemented Prototype** (optimized for a single 512 MB RAM backend host + Vercel SPA + managed PostgreSQL) and the **Recommended Production Architecture**:
+Practice Desk maintains an explicit distinction between the **Implemented Prototype** (a single memory-constrained free-tier backend host + Vercel SPA + managed PostgreSQL) and the **Recommended Production Architecture**:
 
 | Capability | Implemented Prototype | Recommended Production Architecture |
 | :--- | :--- | :--- |
-| **Compute & API** | Single FastAPI instance (`--workers 1`) on Render | Stateless horizontally autoscaled FastAPI pods behind ALB/Cloudflare |
+| **Compute & API** | Single FastAPI instance (`--workers 1`) on Render's constrained free tier | Stateless horizontally autoscaled FastAPI pods behind ALB/Cloudflare |
 | **Background Queue** | In-process `asyncio.Queue` + DB-backed `document_jobs` with startup recovery | Managed Redis + Celery/RQ splitting lightweight text queues from heavy OCR queues |
 | **OCR Concurrency** | Lazy-loaded `rapidocr-onnxruntime`, `OCR_MAX_CONCURRENCY=1` | Dedicated isolated OCR worker autoscaling group (CPU/GPU), concurrency scaled by queue depth |
 | **Binary Storage** | Private local filesystem (`STORAGE_ROOT`, ephemeral on free container tiers) | Private S3-compatible object storage (AWS S3 / Cloudflare R2) with SSE-KMS & zero public ACLs |
@@ -16,12 +16,9 @@ Practice Desk maintains an explicit distinction between the **Implemented Protot
 
 ---
 
-## 2. Scale & Traffic Assumptions (Production Target)
+## 2. Capacity & Performance Evidence
 
-- **Tenants**: 500 accounting firms, ~5,000 active client workspaces (~10 clients/firm).
-- **Active Users**: 2,500 accountants & client users (~400 concurrent peak).
-- **Document Inflow**: ~50,000 pages/day (~40% native PDF, ~60% scanned PDF/PNG/JPEG), bursty around tax/month-end deadlines.
-- **Query Load**: ~20 QPS search & Q&A at peak, p95 retrieval latency target `< 250 ms`, p95 end-to-end LLM chat latency `< 3.5 s`.
+The prototype has not been load-tested or profiled for memory, throughput, or latency. Production capacity, traffic targets, and alert thresholds should be established from measured workload and provider limits rather than inferred from the prototype.
 
 ---
 
@@ -47,10 +44,10 @@ flowchart LR
 
 1. **Upload Ingestion**: Validates extension (`.pdf`, `.png`, `.jpg`, `.jpeg`), MIME, magic bytes (`%PDF-`, PNG, JPEG), size (`<= 25 MB`), and workspace quota (`<= 50` docs in prototype). Computes `SHA-256(bytes)` and checks `(client_workspace_id, sha256)` unique constraint. Stores binary privately and returns `202 Accepted` immediately with `document_id` and `job_id`.
 2. **Stage Isolation**:
-   - `EXTRACTION`: Reads PDF via `PyMuPDF`. Per-page check determines if native text is adequate (`>= 40` printable chars). Only image-only/poor-text pages or PNG/JPEG files invoke lazy-loaded `RapidOCR` (with 0/90/180/270° orientation detection). Low-confidence/handwritten spans generate explicit `needs_review` warnings without guessing text.
+   - `EXTRACTION`: Reads PDF via `PyMuPDF`. Per-page checks select native text when adequate; only image-only/poor-text pages or PNG/JPEG files invoke lazy-loaded `RapidOCR` (with 0/90/180/270° orientation detection). Low-confidence/handwritten spans generate explicit `needs_review` warnings without guessing text.
    - `STRUCTURING`: Extracts coordinate-aligned tables, invoice headers, distinct business roles (supplier, manufacturer, bill-to), `Null`-preserving line items, and independently checks `calculated_row_total` vs. `displayed_total`.
    - `INDEXING`: Structure-aware chunking (clauses, headings, tables with repeated headers), 384-dim embeddings, atomic transition `Document.status = READY` and `ClientWorkspace.index_version += 1`.
-3. **Failure Isolation & Tenant Fairness**: Each job runs independently in a DB transaction per stage. A corrupted PDF fails at `EXTRACTION` without affecting other jobs, workspaces, or existing `READY` search. In production, per-firm rate limits and fair-share Redis queues prevent one firm's large batch from starving other firms.
+3. **Failure Isolation & Tenant Fairness**: Each job runs independently in a DB transaction per stage. A corrupted PDF fails at `EXTRACTION` without affecting other jobs, workspaces, or existing `READY` search. The prototype has one shared in-process worker and no per-tenant fair scheduler, so a long OCR job can delay other workspaces. In production, per-firm rate limits and fair-share queues should prevent one firm's large batch from starving others.
 
 ---
 
@@ -64,6 +61,7 @@ flowchart LR
 
 ## 6. Dependency Outages, Monitoring & Cost Trade-Offs
 
-- **LLM Outage / Quota**: Search retrieval and citation evidence remain fully operational; Gemini failures return preserved evidence passages with a clear retryable status (`llm_status = error`) without crashing the API or caching the error.
-- **Monitoring & Alerts (Production)**: Alert on Redis queue depth (`> 200` jobs for `> 5 min`), OCR latency p95 (`> 15 s/page`), worker crash loops, LLM HTTP 5xx/429 rate (`> 5%`), and PostgreSQL connection saturation.
-- **Cost Trade-Offs**: Deterministic 384-dim hashing + lexical RRF costs `$0` in embedding inference and `< 50 MB` RAM on free tiers; upgrading to dedicated neural embeddings + S3 + Redis adds ~$40–$120/month at moderate SMB scale while improving semantic synonym recall.
+- **LLM Outage / Quota**: Search retrieval and citation evidence remain available; Gemini failures return preserved evidence passages with a retryable status (`llm_status = error`) without crashing the API or caching the error.
+- **OCR / Runtime Dependency Failure**: OCR is loaded only when a page requires it. An OCR/ONNX failure is isolated to that document job and follows the job retry/failure path; existing `READY` documents remain searchable.
+- **Monitoring & Alerts (Production)**: Monitor sustained queue growth, worker restarts, OCR processing delays, LLM errors/rate limits, database saturation, and end-to-end latency. Set thresholds only after measuring the target workload.
+- **Cost Trade-Offs**: The prototype avoids local embedding-model inference and external queue/cache services. Production object storage, worker pools, neural inference, and observability introduce provider-dependent costs; estimate them from measured workload and selected providers. No memory, latency, throughput, or cost benchmark is claimed here.

@@ -1,5 +1,5 @@
 import asyncio
-from datetime import timedelta
+from datetime import datetime, timedelta
 import logging
 import time
 from typing import Callable
@@ -16,6 +16,17 @@ from app.search.indexer import run_indexing_stage
 from app.services.storage import CorruptDocumentError
 
 logger = logging.getLogger(__name__)
+
+
+def _retry_delay_seconds(retry_at: datetime | None, now: datetime | None = None) -> float:
+    if retry_at is None:
+        return 0.0
+    current_time = now or utcnow()
+    if retry_at.tzinfo is None and current_time.tzinfo is not None:
+        current_time = current_time.replace(tzinfo=None)
+    elif retry_at.tzinfo is not None and current_time.tzinfo is None:
+        current_time = current_time.replace(tzinfo=retry_at.tzinfo)
+    return max(0.0, (retry_at - current_time).total_seconds())
 
 
 def process_job_sync(job_id: str, session_factory: Callable[[], Session] = SessionLocal) -> DocumentStatus:
@@ -209,7 +220,13 @@ class JobRunner:
                     result = await asyncio.to_thread(process_job_sync, job_id, self.session_factory)
                 if result == DocumentStatus.QUEUED:
                     # Schedule delayed retry without blocking queue
-                    asyncio.create_task(self._requeue_after_delay(job_id, 2.0))
+                        retry_db = self.session_factory()
+                        try:
+                            retry_job = retry_db.get(DocumentJob, job_id)
+                            delay_seconds = _retry_delay_seconds(retry_job.next_retry_at if retry_job else None)
+                        finally:
+                            retry_db.close()
+                        asyncio.create_task(self._requeue_after_delay(job_id, delay_seconds))
             except asyncio.CancelledError:
                 break
             except Exception:

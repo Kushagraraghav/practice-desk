@@ -50,7 +50,7 @@ class Settings(BaseSettings):
 
     # LLM (Gemini)
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_MODEL: str = "gemini-flash-latest"
     LLM_TIMEOUT_SECONDS: int = 30
     DEMO_MODE: bool = True
     DEMO_PASSWORD: str = "DemoPass123!"

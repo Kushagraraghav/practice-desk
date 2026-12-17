@@ -307,8 +307,8 @@ def write_report(results: list[CheckResult]) -> None:
         "",
         "## Known Limitations & Future Improvements",
         "",
-        "1. **Prototype Hashing Embeddings**: Uses deterministic 384-dim feature-hashed embeddings + lexical BM25 RRF to stay safely within 512 MB RAM without PyTorch/sentence-transformers. Deep semantic paraphrase matching (without shared lexical stems) will improve significantly when upgraded to a dedicated dense bi-encoder + cross-encoder reranker in production (see `HLD/`).",
-        "2. **Handwritten Scan Accuracy**: Lightweight mobile ONNX OCR (`rapidocr-onnxruntime`) reliably reads printed scans and rotated pages, while dense cursive handwriting is explicitly flagged as `needs_review` rather than guessed. Adding an optional multimodal vision pass for `needs_review` crops is a natural next improvement.",
+        "1. **Prototype Hashing Embeddings**: Uses deterministic 384-dim feature-hashed embeddings + lexical BM25-style RRF without loading PyTorch or sentence-transformers. No memory or retrieval benchmark is claimed. Deep semantic paraphrase matching (without shared lexical stems) may improve with a dedicated dense bi-encoder + cross-encoder reranker in production (see `HLD/`).",
+        "2. **Handwritten Scan Accuracy**: The evaluation includes a rotated image that OCR extracted successfully. OCR can be uncertain, and dense cursive handwriting is flagged as `needs_review` rather than guessed. Any optional vision pass would require separate evaluation.",
         "3. **Ephemeral Prototype Storage**: Prototype stores uploaded binaries on local container disk (`STORAGE_ROOT`), which is ephemeral on free container tiers; production HLD specifies private S3-compatible object storage.",
     ])
     REPORT_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")

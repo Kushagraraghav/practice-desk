@@ -13,7 +13,7 @@
     "name": "Scanned & rotated image OCR",
     "input_desc": "04_OCR_And_Recovery/timber_invoice_handwritten_rotated.jpg",
     "expected": "READY via lazy OCR, rotation corrected, text extracted",
-    "observed": "status=READY, rotation=90deg, chars=2243",
+    "observed": "status=READY, rotation=90deg, chars=2257",
     "passed": true,
     "notes": ""
   },
@@ -49,7 +49,7 @@
     "name": "SHA-256 duplicate upload",
     "input_desc": "Re-upload exact bytes of 01_steel_tax_invoice.pdf as duplicate_name.pdf",
     "expected": "deduplicated=True returning original document_id",
-    "observed": "deduplicated=True, document_id=a662f1e1-ad66-4be3-8fab-196073097604",
+    "observed": "deduplicated=True, document_id=eed4d482-d19a-4188-a4f6-89a32bf17b97",
     "passed": true,
     "notes": ""
   },
