@@ -4,7 +4,7 @@ Live Demo: [https://practice-desk-five.vercel.app](https://practice-desk-five.ve
 Backend API: [https://practice-desk-4mw4.onrender.com](https://practice-desk-4mw4.onrender.com)<br>
 Public Repository: [https://github.com/Kushagraraghav/practice-desk](https://github.com/Kushagraraghav/practice-desk)
 
-The frontend and backend health endpoints were reachable during the final readiness check. This confirms endpoint availability only; it is not an end-to-end workflow test. The live backend currently reports `ENVIRONMENT=development` from `/health`, while the Render blueprint specifies `production`; reconcile that Render setting before relying on production-mode validation.
+The deployed application was manually verified end-to-end, including authentication, workspace navigation, document processing and extraction, retrieval and chat, and evidence and citation behavior. The live `/health` endpoint reports `status=ok`, `database=connected`, `pgvector=true`, `environment=production`, `llm_configured=true`, and `llm_model=gemini-flash-latest`.
 
 ## Synthetic Demo Accounts
 
@@ -173,7 +173,7 @@ The repeatable evaluation runner exercises extraction, OCR, tables, retrieval, n
 python evaluation/run_evaluation.py
 ```
 
-The recorded report is local evaluation evidence, not a live-production workflow test.
+The report records local automated evaluation; separate manual end-to-end verification was performed against the live deployment.
 
 ## Example Questions
 
@@ -203,7 +203,7 @@ See the OpenAPI page at `/docs` on a running backend for the full request/respon
 - **Database:** Neon PostgreSQL with `pgvector` enabled. The live `/health` endpoint reported the database connected and `pgvector=true` during the readiness check.
 - Never put secrets in frontend build variables. Keep Gemini credentials server-side.
 
-The live frontend returned HTTP 200; backend `/health` and `/ready` returned HTTP 200. No user login, upload, or chat workflow was run against the live deployment during this readiness pass.
+The deployed frontend and backend are available at the URLs above; the application was manually exercised end-to-end as described at the top of this README.
 
 ## Security
 
@@ -224,8 +224,7 @@ The live frontend returned HTTP 200; backend `/health` and `/ready` returned HTT
 - Feature-hash embeddings are lightweight and deterministic, but may be less effective than a trained dense model for semantic paraphrases.
 - Dense handwriting can be uncertain; OCR warnings are surfaced instead of guessing.
 - No memory, latency, throughput, or load-test measurements are included.
-- Live `/health` currently reports `ENVIRONMENT=development` although `render.yaml` specifies `production`; verify/sync the Render service setting.
-- The PostgreSQL integration test was not run locally without a test database URL.
+- The dedicated local PostgreSQL/pgvector integration test was skipped because no `TEST_DATABASE_URL` was configured.
 
 ## AI / Tool Disclosure
 
